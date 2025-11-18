@@ -1,0 +1,235 @@
+@page "/fetchproducts"
+@inject HttpClient Http
+@using System.Net.Http.Json
+
+@* ======================================================================
+   FetchProducts Component - InventoryHub Front-End
+   ======================================================================
+   Copilot Contribution Summary:
+   - Implemented comprehensive error handling with specific catch blocks
+   - Suggested timeout mechanism for better user experience
+   - Optimized JSON deserialization with manual parsing and error handling
+   - Enhanced UI from simple list to professional table layout
+   - Added support for nested JSON structure (Category object)
+   ======================================================================
+   Performance Optimizations:
+   - Client-side caching to prevent redundant API calls
+   - Cache expiration with configurable timeout (5 minutes)
+   - Manual refresh option for cache busting
+   - Last updated timestamp display for transparency
+   ====================================================================== *@
+
+<h3>Product List</h3>
+
+@* Copilot Performance Optimization: Display cache status and refresh option *@
+<div class="d-flex justify-content-between align-items-center mb-3">
+    @if (lastUpdated.HasValue)
+    {
+        <small class="text-muted">Last updated: @lastUpdated.Value.ToString("HH:mm:ss")</small>
+    }
+    <button class="btn btn-sm btn-primary" @onclick="RefreshData" disabled="@isLoading">
+        @if (isLoading)
+        {
+            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+        }
+        Refresh
+    </button>
+</div>
+
+@if (isLoading)
+{
+    <p><em>Loading products...</em></p>
+}
+else if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">
+        <strong>Error:</strong> @errorMessage
+    </div>
+}
+else if (products == null || products.Length == 0)
+{
+    <p><em>No products available.</em></p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Price</th>
+                <th>Stock</th>
+                <th>Category</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var product in products)
+            {
+                <tr>
+                    <td>@product.Id</td>
+                    <td>@product.Name</td>
+                    <td>$@product.Price.ToString("F2")</td>
+                    <td>@product.Stock</td>
+                    <td>@product.Category.Name</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    // ======================================================================
+    // State Management
+    // ======================================================================
+    // Copilot Contribution: Suggested proper nullable types and state flags
+    // for better error handling and loading state management
+    // ======================================================================
+    // Performance Optimization: Added caching fields to reduce API calls
+    // ======================================================================
+    private Product[]? products;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private const int TimeoutSeconds = 30;  // Copilot suggested timeout for better UX
+    
+    // Copilot Performance Optimization: Client-side caching implementation
+    private DateTime? lastUpdated;
+    private const int CacheExpirationMinutes = 5;
+    private bool isCacheValid => lastUpdated.HasValue && 
+                                 (DateTime.Now - lastUpdated.Value).TotalMinutes < CacheExpirationMinutes;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadProductsAsync();
+    }
+    
+    // ======================================================================
+    // Performance Optimization: Manual Refresh Method
+    // ======================================================================
+    // Copilot Suggestion: Allow users to manually refresh data while
+    // preventing automatic redundant calls through cache validation
+    // ======================================================================
+    private async Task RefreshData()
+    {
+        await LoadProductsAsync(forceRefresh: true);
+    }
+
+    // ======================================================================
+    // LoadProductsAsync Method
+    // ======================================================================
+    // Copilot Contribution: Major efficiency improvements and optimizations
+    // 1. Updated API route from "api/products" to "/api/productlist"
+    // 2. Added EnsureSuccessStatusCode() for better HTTP error handling
+    // 3. Implemented manual JSON deserialization to handle malformed responses
+    // 4. Added PropertyNameCaseInsensitive option for flexible JSON parsing
+    // 5. Suggested specific exception types for granular error handling:
+    //    - TaskCanceledException: Timeout scenarios
+    //    - HttpRequestException: Network-related errors
+    //    - JsonException: Malformed JSON responses (key optimization)
+    //    - General Exception: Catch-all for unexpected errors
+    // 6. Added Console.WriteLine for debugging (development best practice)
+    // 7. Implemented CancellationToken pattern for timeout management
+    // ======================================================================
+    // Performance Optimizations:
+    // 8. Added cache validation to prevent redundant API calls
+    // 9. Implemented forceRefresh parameter for manual cache busting
+    // 10. Cache reduces server load and improves perceived performance
+    // ======================================================================
+    private async Task LoadProductsAsync(bool forceRefresh = false)
+    {
+        // Copilot Performance Optimization: Check cache validity before making API call
+        if (!forceRefresh && isCacheValid && products != null)
+        {
+            Console.WriteLine("Using cached product data");
+            isLoading = false;
+            return;
+        }
+        
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            // Copilot Suggestion: Use CancellationTokenSource for timeout control
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(TimeoutSeconds));
+            
+            // Copilot Optimization: Updated to correct endpoint "/api/productlist"
+            var response = await Http.GetAsync("/api/productlist", cts.Token);
+            
+            // Copilot Suggestion: EnsureSuccessStatusCode throws on HTTP errors
+            response.EnsureSuccessStatusCode();
+            
+            // Copilot Optimization: Manual deserialization with error handling
+            // This approach allows catching JSON parsing errors separately
+            var json = await response.Content.ReadAsStringAsync(cts.Token);
+            products = System.Text.Json.JsonSerializer.Deserialize<Product[]>(json, new System.Text.Json.JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true  // Copilot: Handles case mismatches
+            });
+            
+            if (products == null)
+            {
+                errorMessage = "Received invalid data from the server.";
+            }
+            else
+            {
+                // Copilot Performance Optimization: Update cache timestamp on successful load
+                lastUpdated = DateTime.Now;
+                Console.WriteLine($"Product data loaded successfully at {lastUpdated}");
+            }
+        }
+        catch (TaskCanceledException)
+        {
+            // Copilot: Specific handling for timeout scenarios
+            errorMessage = $"Request timed out after {TimeoutSeconds} seconds. Please try again.";
+        }
+        catch (HttpRequestException ex)
+        {
+            // Copilot: Network-related error handling
+            errorMessage = $"Network error: {ex.Message}. Please check your connection.";
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            // Copilot Key Optimization: Separate catch for malformed JSON
+            // This was critical for handling back-end JSON structure changes
+            errorMessage = $"Invalid JSON response from server: {ex.Message}";
+            Console.WriteLine($"Error: {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            // Copilot: Catch-all for unexpected errors
+            errorMessage = $"Unexpected error: {ex.Message}";
+            Console.WriteLine($"Error: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    // ======================================================================
+    // Data Models
+    // ======================================================================
+    // Copilot Contribution:
+    // 1. Suggested nested structure to match back-end JSON response
+    // 2. Added Category class for proper object-oriented design
+    // 3. Used proper initialization (string.Empty, new()) to avoid nulls
+    // 4. Followed C# naming conventions and property patterns
+    // 5. Optimized for JSON deserialization with matching property names
+    // ======================================================================
+    public class Product
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public double Price { get; set; }
+        public int Stock { get; set; }
+        public Category Category { get; set; } = new();  // Copilot: Nested object support
+    }
+
+    // Copilot Suggestion: Separate Category class for better code organization
+    // and alignment with industry-standard JSON structure
+    public class Category
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+    }
+}

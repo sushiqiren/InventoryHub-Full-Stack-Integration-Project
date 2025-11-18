@@ -1,0 +1,12 @@
+@ServerApp_HostAddress = http://localhost:5163
+
+GET {{ServerApp_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
+
+# Test the /api/productlist endpoint
+GET {{ServerApp_HostAddress}}/api/productlist
+Accept: application/json
+
+###
